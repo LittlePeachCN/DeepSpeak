@@ -55,7 +55,7 @@
 <StackPanel Grid.Row="2" Margin="6,0,6,12"><Button Name="QuickStop" Height="32" Visibility="Collapsed" Margin="0,0,0,12" Content="停止运行"/>
 <Border Height="1" Background="{DynamicResource Edge}" Margin="0,0,0,16"/>
 <StackPanel Orientation="Horizontal" Margin="5,0"><Ellipse Name="LinkDot" Width="7" Height="7" Fill="#8B9BB1" Margin="0,0,8,0"/><TextBlock Name="LinkStatus" FontSize="13" Foreground="{DynamicResource Sub}" Text="未连接"/></StackPanel>
-<TextBlock Margin="5,8,0,0" Foreground="{DynamicResource Muted}" Text="v1.1.0 Beta.1 R1" FontSize="12"/>
+<TextBlock Margin="5,8,0,0" Foreground="{DynamicResource Muted}" Text="v1.1.0 Beta.2" FontSize="12"/>
 </StackPanel></Grid></Border>
 <Grid Grid.Column="1" Margin="27,0,27,24"><Grid.RowDefinitions><RowDefinition Height="82"/><RowDefinition/></Grid.RowDefinitions>
 <Grid Name="Header" Background="Transparent">

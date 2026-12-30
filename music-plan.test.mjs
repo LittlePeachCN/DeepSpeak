@@ -159,3 +159,108 @@ test('已知曲目也先分析，取消后停止，控制命令不进模型',asy
  assert.equal(await pick(intent('播放松原みき的 Stay With Me'),()=>active),undefined)
  assert.equal(calls,1);assert.equal(queries,0)
 })
+
+test('智能检索：游戏关联歌曲无需专辑名包含游戏；先找原唱再查曲库',async()=>{
+ for(const [work,title] of [['GTA 6','Crazy for You'],['VALORANT','Watch']]){
+  // Synthetic metadata only: these artist names are not factual credits.
+  const req=intent('下一首播放'+work+'的'+title)
+  const hit=row({id:981,name:title,ar:[{name:'Fixture Artist'}],al:{name:'Independent Album'}})
+  const wrong=row({id:982,name:title,ar:[{name:'Other Artist'}],al:{name:'Unrelated Album'}})
+  const logs=[],actions=[]
+  const picker=createPicker({},x=>logs.push(x),{
+   search:async q=>q.includes('Fixture Artist')?[hit]:[wrong],
+   evidence:async q=>['music-one.example','music-two.example'].map(host=>({url:'https://'+host,title:work+' soundtrack '+title+' performed by Fixture Artist'})),
+   think:async(k,p,d)=>{
+    if(d.phase!=='music-retrieval')return {title,artist:'',source:work,sourceType:'work'}
+    actions.push(d.round)
+    if(d.round===1)return {action:'search',web:[work+' '+title+' soundtrack']}
+    if(d.round===2){assert.ok(d.evidence.length===2);return {action:'search',catalog:[title+' Fixture Artist']}}
+    const index=d.candidates.findIndex(x=>x.artists.includes('Fixture Artist'))
+    assert.ok(index>=0)
+    return {action:'resolve',index,sources:[0,1],id:'12345'}
+   }
+  })
+  assert.equal(await picker(req),'!wn https://music.163.com/song?id=981')
+  assert.deepEqual(actions,[1,2,3])
+  assert.ok(req.queries.includes(title+' Fixture Artist'))
+  assert.match(req.basis,/多站资料与实际曲库/)
+  assert.ok(logs.some(x=>x.includes('智能检索 · 联网')))
+ }
+})
+test('智能检索：单站资料只请求用户确认；同名曲错误艺人不会播放',async()=>{
+ const req=intent('播放暮色的归途')
+ const tracks=[row({id:991,name:'归途',ar:[{name:'北海'}]}),row({id:992,name:'归途',ar:[{name:'南风'}]})]
+ const pick=createPicker({},()=>{},{
+  search:async()=>tracks,evidence:async()=>[{url:'https://one.example',title:'暮色 归途 北海'}],
+  think:async(k,p,d)=>{
+   if(d.phase!=='music-retrieval')return {title:'归途',source:'暮色',sourceType:'work'}
+   if(d.round===1)return {action:'search',web:['暮色 归途']}
+   if(d.round===2)return {action:'resolve',index:d.candidates.findIndex(x=>x.artists.includes('南风')),sources:[0]}
+   if(d.round===3)return {action:'resolve',index:d.candidates.findIndex(x=>x.artists.includes('北海')),sources:[0]}
+   return {action:'stop'}
+  }
+ })
+ assert.equal(await pick(req),undefined)
+ assert.equal(req.pendingChoice.options[0].id,'991')
+ assert.ok(!req.selection)
+})
+test('智能检索：禁联网、重复查询、无依据选择及不安全关键词不会误播放',async()=>{
+ const req=intent('播放暮色的归途');req.noWeb=true
+ const tracks=[row({id:992,name:'归途',ar:[{name:'南风'}]})]
+ let web=0,searches=[],rounds=0
+ const pick=createPicker({},()=>{},{
+  search:async q=>{searches.push(q);return tracks},evidence:async()=>{web++;return []},
+  think:async(k,p,d)=>{
+   if(d.phase!=='music-retrieval')return {title:'归途',source:'暮色',sourceType:'work'}
+   rounds++
+   if(d.round<=3)return {action:'search',web:['暮色 归途'],catalog:['归途 密钥 123456789','归途 南风']}
+   return {action:'resolve',index:0,sources:[]}
+  }
+ })
+ await assert.rejects(pick(req),/已排除无关同名曲/)
+ assert.equal(web,0);assert.equal(rounds,5)
+ assert.equal(searches.filter(q=>q==='归途 南风').length,1)
+ assert.ok(!searches.some(q=>q.includes('密钥')))
+ assert.ok(!req.selection&&!req.pendingChoice)
+})
+test('智能检索：中途取消不会触发第二轮或发送歌曲',async()=>{
+ let valid=true,rounds=0
+ const req=intent('播放暮色的归途')
+ const pick=createPicker({},()=>{},{
+  search:async()=>[],evidence:async()=>{valid=false;return []},
+  think:async(k,p,d)=>{if(d.phase!=='music-retrieval')return {title:'归途',source:'暮色',sourceType:'work'};rounds++;return {action:'search',web:['暮色 归途']}}
+ })
+ assert.equal(await pick(req,()=>valid),undefined)
+ assert.equal(rounds,1);assert.ok(!req.selection&&!req.pendingChoice)
+})
+
+test('智能检索：根据摘要发现不同正式歌名，核实作品别名和音译桥接后检索原曲',async()=>{
+ const req=intent('播放星港的月光钟')
+ const actual=row({id:993,name:'Moon Clock',ar:[{name:'Fixture Singer'}],al:{name:'Independent Album'}})
+ const pick=createPicker({},()=>{},{
+  search:async q=>q==='Moon Clock Fixture Singer'?[actual]:[],
+  evidence:async q=>[
+   {url:'https://first.example',title:'星港 (Star Harbor) 月光钟 Moon Clock performed by Fixture Singer'},
+   {url:'https://second.example',title:'Star Harbor trailer: Moon Clock by Fixture Singer'}
+  ],
+  think:async(k,p,d)=>{
+   if(d.phase!=='music-retrieval')return {title:'月光钟',sourceType:'work',source:'星港'}
+   if(d.round===1)return {action:'stop'} // Premature stop must trigger at least one web query.
+   if(d.round===2)return {action:'search',catalog:['Moon Clock Fixture Singer']}
+   return {action:'resolve',index:0,sources:[0,1],workAliases:['Star Harbor']}
+  }
+ })
+ assert.equal(await pick(req),'!w https://music.163.com/song?id=993')
+ assert.equal(req.selection.goal.title,'Moon Clock')
+})
+test('智能检索：同域不同子站不得视为两份独立授权证据',async()=>{
+ const req=intent('播放暮色的归途')
+ const hit=row({id:994,name:'归途',ar:[{name:'北海'}]})
+ const pick=createPicker({},()=>{},{
+  search:async()=>[hit],
+  evidence:async()=>['a.example.com','b.example.com'].map(h=>({url:'https://'+h,title:'暮色 归途 北海'})),
+  think:async(k,p,d)=>d.phase!=='music-retrieval'?{title:'归途',source:'暮色',sourceType:'work'}:d.round===1?{action:'search',web:['暮色 归途']}:d.round===2?{action:'resolve',index:0,sources:[0,1]}:{action:'stop'}
+ })
+ assert.equal(await pick(req),undefined)
+ assert.equal(req.pendingChoice.options[0].id,'994')
+})

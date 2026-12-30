@@ -1,5 +1,16 @@
 # DeepSpeak（原大肥鱼 / formerly BigFatFish）
 
+## 测试版本 / Pre-release — v1.1.0 Beta.2
+
+**智能点歌检索 / Intelligent music search**：常规点歌失败后，新增有上限的音乐检索 Agent，主动联想游戏、影视、原声带、预告片、别名与演唱者，按需搜索并交叉验证歌曲元数据，再回到音乐目录匹配。修复出处限定过严导致相关录音漏选的问题。普通点歌仍走原有快速路径；未核实的同名歌曲不会被当作正确结果。
+
+When normal selection fails, a bounded retrieval agent expands queries using game/film contexts, soundtrack and trailer metadata, aliases and performers, verifies evidence, then rechecks the music catalog. The fast path is unchanged, and unverified same-title tracks are rejected. Web research respects existing settings.
+
+- Windows x64：396/396 回归测试通过，WPF 自检、私有 Node 运行时、便携版和隔离覆盖升级通过。真实 TeamSpeak、麦克风、DeepSeek API 及音乐播放待实测。
+- Windows x64: 396/396 regression tests passed; WPF, bundled Node runtime, portable and isolated upgrade checks passed. Live TS, microphone, API and playback validation remains pending.
+- 保留 TSBot、默认唤醒词「大肥鱼」、自定义唤醒、多音源基础与独立 TTS。QQ/酷狗仍为授权本地清单，不是在线音源。
+- Stable v1.0.4 remains available. [Beta.2 Release](https://github.com/LittlePeachCN/DeepSpeak/releases/tag/v1.1.0-beta.2).
+
 ## 测试版本 / Pre-release — v1.1.0 Beta.1 R1
 
 **紧急唤醒修复 / Wake-word hotfix**：默认唤醒词仍为「大肥鱼」，现在可在「连接与唤醒 → 语音检测」自定义 2–5 个普通话汉字；保存后停止并重启助手。首页显示当前唤醒词，正式连接时默认在频道提示一次（可关闭），仅测唤醒模式不会发送提示。保留 15 秒指令窗口和提示音。

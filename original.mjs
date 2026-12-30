@@ -1,7 +1,7 @@
 import {metricCache} from './music-cache.mjs'
 import {fetchPublicPlaylist,pickTrackFromPlaylist,clearPublicPlaylistCache,aliasPlaylistId} from './playlist-pick.mjs'
 import {firstPassPrompt,explicitPair,workContext,workQueries,belongsToWork,subjectOf,titleEvidence,titleReviewPrompt,verifiedTranslation} from './music-plan.mjs'
-import {planning,planFor,publicEvidence,evidenceFor,evidencePrompt,supported,clarification} from './music-plan.mjs'
+import {planning,planFor,publicEvidence,evidenceFor,evidencePrompt,supported,clarification,retrieveMusic} from './music-plan.mjs'
 import {remixLabel,orderTracks,moreQueries,versionOf,requestedEdition,cachedSearch} from './catalog.mjs'
 import {sameSound} from './phonetic.mjs'
 import {deepseek,taskSignal,inFlight} from './services.mjs'
@@ -586,6 +586,31 @@ export function createPicker(cfg,log,services={}){
    if(result.pending)return
    if(result.original)return link(result.original,result.resolved||goal)
 
+   // Recovery is separate from fast-path selection; it never bypasses a pinned recording.
+   const agentEligible=()=>goal&&!goal.reference&&!goal.catalogId&&!goal.strictWork&&!goal.work?.referenceId&&!r.known&&!r.onlyRemix&&!r.topic&&!hot&&(!edition||edition==='原唱')&&!/推荐|随机|随便|适合/.test(want)
+   let agentRan=false
+   async function recover(){
+    agentRan=true
+    r.review='智能关联检索 · 曲库未核实，逐轮补充出处、歌名、艺人'
+    log(r.review)
+    const explicitArtist=goal.artist&&norm(userText).includes(norm(goal.artist))?goal.artist:''
+    const outcome=await retrieveMusic({
+     goal,heard:heard||goal.work?.heard||goal.title,work:goal.work,rows:[...seen.values()],queries:r.queries,lookup,valid,log,
+     decide:(prompt,data)=>ds(cfg.key,prompt,data),
+     catalog:async q=>{if(!valid())return [];if(!r.queries.includes(q))r.queries.push(q);return catalog(q)},
+     eligible:x=>!!x&&!denied.has(x.id)&&!x.blocked&&songId.test(x.id)&&x.artists?.length&&x.artists.some(a=>matches(x,{title:x.title,artist:a}))&&(!explicitArtist||x.artists.some(a=>norm(a)===norm(explicitArtist))),
+     titleMatch:(x,titles)=>titles.some(t=>sameTitle(x,{title:t,artist:x.artists[0]})),
+     workMatch:belongsToWork
+    })
+    if(!valid()||!outcome)return
+    const track=outcome.track,resolved={...goal,title:track.title,artist:track.artists[0]}
+    r.candidates=[track]
+    if(!outcome.confirmed){clarification(r,[track],resolved);r.review+=' · 单站关联证据，请本人确认';return}
+    r.basis='智能关联检索 · '+(outcome.sites.length>=2?'多站资料与实际曲库交叉核对':'作品出处与曲库核对')+' · 第 '+outcome.round+' 轮'
+    r.review+=' · '+track.artists.join(' / ')+'《'+track.title+'》'
+    log(r.basis+' · #'+track.id)
+    return link(track,resolved)
+   }
    if(goal?.work?.allowEvidence&&!result.versions.length&&lookup){
     const candidates=[...seen.values()].filter(x=>!x.blocked&&matches(x,goal)).slice(0,16)
     if(candidates.length&&preferOriginal&&!hot){
@@ -600,6 +625,11 @@ export function createPicker(cfg,log,services={}){
      }
     }
    }
+   if(goal?.work&&!result.versions.length&&agentEligible()){
+    const command=await recover()
+    if(command||!valid()||r.pendingChoice)return command
+    throw Error('智能关联检索未核实到《'+work.source+'》相关录音，已排除无关同名曲')
+   }
    if(goal?.work&&!result.versions.length){
     r.review='未找到符合出处的录音 · DeepSeek 复查曲名'
     log(r.review)
@@ -610,7 +640,7 @@ export function createPicker(cfg,log,services={}){
     const revised=readGoal(retry)
     if(revised&&norm(revised.title).length>=2&&evidence?.some(x=>work.names.some(a=>norm(x.text).includes(norm(a)))&&norm(x.text).includes(norm(revised.title)))){
      reviewing=true
-     goal={...goal,title:revised.title,work:{...work,titles:[revised.title,...work.titles]}}
+     goal={...goal,title:revised.title,artist:revised.artist||goal.artist,work:{...work,titles:[revised.title,...work.titles]}}
      result=await inspect(goal)
      if(!valid()||!result||result.pending)return
      if(result.original)return link(result.original,result.resolved||goal)
@@ -669,6 +699,10 @@ export function createPicker(cfg,log,services={}){
      if(second.original)return link(second.original,second.resolved||updated)
      if(second.versions.length){goal=updated;result=second}
     }
+   }
+   if(!agentRan&&!result.versions.length&&agentEligible()&&!voyagerHint&&lookup){
+    const command=await recover()
+    if(command||!valid()||r.pendingChoice)return command
    }
    if(r.onlyRemix&&!result.versions.length)throw Error('只找到混音版，未自动替换原曲')
    if(!goal)throw Error('DeepSeek 未确认曲名，请补充歌手或作品名')

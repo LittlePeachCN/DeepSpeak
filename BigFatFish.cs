@@ -66,7 +66,7 @@ partial class Fish:Window{
  public Fish(bool test,bool auto){
   check=test;
   using(var x=Asset("Main.xaml"))root=(Grid)XamlReader.Load(x);
-  Title="DeepSpeak  ·  TeamSpeak 点歌与问答 v1.1.0 Beta.1 R1";
+  Title="DeepSpeak  ·  TeamSpeak 点歌与问答 v1.1.0 Beta.2";
   InitShell();var avatar=Art();Icon=avatar;N<Image>("Avatar").Source=avatar;
   PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&N<Grid>("Shade").IsVisible){ShowSettings(false);e.Handled=true;}};
   N<ListBox>("Events").ItemsSource=rows;
